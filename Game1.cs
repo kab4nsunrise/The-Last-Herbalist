@@ -23,6 +23,7 @@ public class Game1 : Game
     private Player _player;
     private Camera _camera;
     private Inventory _inventory;
+    private readonly BrewingMenu _brewing = new();
 
     private int _selectedSlot;
     private float _fade; // затемнение после сна
@@ -94,7 +95,15 @@ public class Game1 : Game
         _keyboard = Keyboard.GetState();
         float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
 
-        if (_keyboard.IsKeyDown(Keys.Escape))
+        // Пока открыт котёл, управляем только им
+        if (_brewing.IsOpen)
+        {
+            UpdateBrewing();
+            FinishUpdate(gameTime, dt);
+            return;
+        }
+
+        if (Pressed(Keys.Escape))
             Exit();
 
         // Выбор слота: цифры 1–9 или колёсико мыши
@@ -109,11 +118,18 @@ public class Game1 : Game
 
         _player.Update(gameTime, _keyboard, _world);
 
-        // Использовать выбранный предмет на клетке перед собой
+        // Действие с клеткой перед собой: котёл или огород
         if (Pressed(Keys.Space) || Pressed(Keys.E))
         {
-            string msg = _farm.Interact(_player.TargetTile, _inventory, _selectedSlot);
-            if (msg != null) ShowMessage(msg);
+            if (IsFacingCauldron())
+            {
+                _brewing.Open();
+            }
+            else
+            {
+                string msg = _farm.Interact(_player.TargetTile, _inventory, _selectedSlot);
+                if (msg != null) ShowMessage(msg);
+            }
         }
 
         // Лечь спать
@@ -123,12 +139,39 @@ public class Game1 : Game
             _fade = 1f;
         }
 
+        FinishUpdate(gameTime, dt);
+    }
+
+    private void UpdateBrewing()
+    {
+        if (Pressed(Keys.Escape) || Pressed(Keys.E))
+        {
+            _brewing.Close();
+            return;
+        }
+
+        if (Pressed(Keys.W) || Pressed(Keys.Up)) _brewing.Move(-1);
+        if (Pressed(Keys.S) || Pressed(Keys.Down)) _brewing.Move(1);
+
+        if (Pressed(Keys.Space) || Pressed(Keys.Enter))
+            ShowMessage(_brewing.Brew(_inventory));
+    }
+
+    // То, что происходит каждый кадр в любом режиме
+    private void FinishUpdate(GameTime gameTime, float dt)
+    {
         _fade = MathF.Max(0f, _fade - dt * 1.5f);
         _messageTimer = MathF.Max(0f, _messageTimer - dt);
         _camera.Follow(_player.Center, _world, dt);
 
         _prevKeyboard = _keyboard;
         base.Update(gameTime);
+    }
+
+    private bool IsFacingCauldron()
+    {
+        var t = _player.TargetTile;
+        return _world.InBounds(t.X, t.Y) && _world.GetTile(t.X, t.Y) == TileType.Cauldron;
     }
 
     protected override void Draw(GameTime gameTime)
@@ -149,6 +192,7 @@ public class Game1 : Game
         if (_fade > 0f)
             _spriteBatch.Draw(_pixel, new Rectangle(0, 0, VirtualWidth, VirtualHeight), Color.Black * _fade);
         Hud.DrawPixels(_spriteBatch, _pixel, _inventory, _selectedSlot);
+        _brewing.DrawPixels(_spriteBatch, _pixel);
         _spriteBatch.End();
 
         // Шаг 3: растягиваем картинку на окно
@@ -165,8 +209,10 @@ public class Game1 : Game
         _text.Offset = screenRect.Location;
 
         _spriteBatch.Begin();
+        string hint = !_brewing.IsOpen && IsFacingCauldron() ? "Пробел — открыть котёл" : null;
         Hud.DrawText(_spriteBatch, _text, _farm, _inventory, _selectedSlot,
-            _message, MathHelper.Clamp(_messageTimer, 0f, 1f));
+            _message, MathHelper.Clamp(_messageTimer, 0f, 1f), hint);
+        _brewing.DrawText(_spriteBatch, _text, _inventory);
         _spriteBatch.End();
 
         base.Draw(gameTime);

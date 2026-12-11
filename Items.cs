@@ -3,7 +3,7 @@ using Microsoft.Xna.Framework;
 
 namespace TheLastHerbalist;
 
-public enum ItemKind { Tool, Seed, Herb }
+public enum ItemKind { Tool, Seed, Herb, Potion }
 public enum ToolType { None, Hoe, WateringCan }
 
 // Описание предмета: что это, как называется, как выглядит
@@ -59,6 +59,23 @@ public static class Items
         Name = "Семена полыни", Kind = ItemKind.Seed, Herb = Wormwood, GrowthDays = 5,
         Color = Wormwood.Color, Accent = Wormwood.Accent
     };
+
+    // Зелья
+    public static readonly ItemData SleepTea = new()
+    {
+        Name = "Отвар от бессонницы", Kind = ItemKind.Potion,
+        Color = new Color(235, 210, 120), Accent = new Color(255, 240, 180)
+    };
+    public static readonly ItemData ColdTincture = new()
+    {
+        Name = "Настой от простуды", Kind = ItemKind.Potion,
+        Color = new Color(90, 190, 150), Accent = new Color(160, 230, 200)
+    };
+    public static readonly ItemData FeverTincture = new()
+    {
+        Name = "Горькая настойка от лихорадки", Kind = ItemKind.Potion,
+        Color = new Color(120, 90, 160), Accent = new Color(180, 150, 210)
+    };
 }
 
 public class ItemStack
@@ -110,6 +127,30 @@ public class Inventory
         if (item.Stackable && Array.Exists(Slots, s => s != null && s.Item == item))
             return true;
         return Array.Exists(Slots, s => s == null);
+    }
+
+    public int Count(ItemData item)
+    {
+        int total = 0;
+        foreach (var stack in Slots)
+            if (stack != null && stack.Item == item)
+                total += stack.Count;
+        return total;
+    }
+
+    // Забрать нужное количество предмета из любых слотов
+    public void Remove(ItemData item, int count)
+    {
+        for (int i = 0; i < Size && count > 0; i++)
+        {
+            var stack = Slots[i];
+            if (stack == null || stack.Item != item) continue;
+
+            int take = Math.Min(count, stack.Count);
+            stack.Count -= take;
+            count -= take;
+            if (stack.Count <= 0) Slots[i] = null;
+        }
     }
 
     public void RemoveOne(int index)

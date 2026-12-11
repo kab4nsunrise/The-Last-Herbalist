@@ -10,7 +10,8 @@ public enum TileType
     Dirt,
     Water,
     Tree,
-    Soil   // земля огорода, которую можно вскопать
+    Soil,     // земля огорода, которую можно вскопать
+    Cauldron  // котёл знахаря
 }
 
 public class World
@@ -64,6 +65,9 @@ public class World
             for (int y = 21; y <= 24; y++)
                 _tiles[x, y] = TileType.Soil;
 
+        // Котёл рядом с огородом
+        _tiles[32, 20] = TileType.Cauldron;
+
         // Пруд
         const int pondX = 42, pondY = 28, rx = 5, ry = 3;
         for (int x = pondX - rx; x <= pondX + rx; x++)
@@ -108,7 +112,7 @@ public class World
             return true; // за краем мира ходить нельзя
 
         var tile = _tiles[tx, ty];
-        return tile == TileType.Tree || tile == TileType.Water;
+        return tile == TileType.Tree || tile == TileType.Water || tile == TileType.Cauldron;
     }
 
     public void Draw(SpriteBatch sb, Texture2D pixel, Camera camera)
@@ -146,6 +150,17 @@ public class World
                 sb.Draw(pixel, new Rectangle(px + 3, py + 4, 1, 1), speck);
                 sb.Draw(pixel, new Rectangle(px + 11, py + 9, 1, 1), speck);
                 sb.Draw(pixel, new Rectangle(px + 7, py + 13, 1, 1), speck);
+                break;
+
+            case TileType.Cauldron:
+                DrawGrass(sb, pixel, x, y, px, py);
+                sb.Draw(pixel, new Rectangle(px + 3, py + 13, 2, 3), new Color(40, 40, 45));    // ножки
+                sb.Draw(pixel, new Rectangle(px + 11, py + 13, 2, 3), new Color(40, 40, 45));
+                sb.Draw(pixel, new Rectangle(px + 2, py + 6, 12, 8), new Color(50, 50, 58));    // корпус
+                sb.Draw(pixel, new Rectangle(px + 1, py + 5, 14, 2), new Color(75, 75, 85));    // край
+                sb.Draw(pixel, new Rectangle(px + 3, py + 5, 10, 1), new Color(90, 170, 110));  // варево
+                sb.Draw(pixel, new Rectangle(px + 6, py + 3, 1, 1), new Color(150, 220, 160));  // пузырьки
+                sb.Draw(pixel, new Rectangle(px + 9, py + 2, 1, 1), new Color(150, 220, 160));
                 break;
 
             case TileType.Water:

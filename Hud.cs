@@ -35,7 +35,7 @@ public static class Hud
 
     // Текстовый слой (рисуется поверх, в разрешении экрана)
     public static void DrawText(SpriteBatch sb, UiText text, Farm farm, Inventory inventory,
-                                int selected, string message, float messageAlpha)
+                                int selected, string message, float messageAlpha, string hint)
     {
         text.Draw(sb, $"День {farm.Day}", new Vector2(4, 2), TextColor);
 
@@ -57,9 +57,11 @@ public static class Hud
         if (selectedStack != null)
             text.DrawCentered(sb, selectedStack.Item.Name, HotbarY - 11, TextColor);
 
-        // Всплывающее сообщение
+        // Всплывающее сообщение, а если его нет — подсказка
         if (message != null && messageAlpha > 0f)
             text.DrawCentered(sb, message, HotbarY - 22, new Color(255, 220, 140) * messageAlpha);
+        else if (hint != null)
+            text.DrawCentered(sb, hint, HotbarY - 22, new Color(200, 200, 200), 6);
     }
 
     public static void DrawBorder(SpriteBatch sb, Texture2D pixel, Rectangle r, Color color)
@@ -98,6 +100,16 @@ public static class Hud
                 sb.Draw(pixel, new Rectangle(x + 6, y + 4, 4, 2), new Color(150, 120, 80));
                 sb.Draw(pixel, new Rectangle(x + 6, y + 8, 4, 4), item.Color);
                 sb.Draw(pixel, new Rectangle(x + 7, y + 9, 2, 2), item.Accent);
+                break;
+
+            case ItemKind.Potion:
+                var glass = new Color(180, 200, 210);
+                sb.Draw(pixel, new Rectangle(x + 6, y + 1, 4, 1), new Color(140, 100, 60)); // пробка
+                sb.Draw(pixel, new Rectangle(x + 6, y + 2, 4, 3), glass);                   // горлышко
+                sb.Draw(pixel, new Rectangle(x + 4, y + 5, 8, 9), glass);                   // колба
+                sb.Draw(pixel, new Rectangle(x + 5, y + 8, 6, 5), item.Color);              // зелье
+                sb.Draw(pixel, new Rectangle(x + 6, y + 8, 2, 1), item.Accent);
+                sb.Draw(pixel, new Rectangle(x + 5, y + 6, 1, 2), Color.White);             // блик
                 break;
 
             case ItemKind.Herb:
