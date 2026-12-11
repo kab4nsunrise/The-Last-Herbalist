@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
@@ -15,17 +16,23 @@ public class Game1 : Game
     private SpriteBatch _spriteBatch;
     private RenderTarget2D _renderTarget;
     private Texture2D _pixel;
+    private UiText _text;
 
     private World _world;
     private Farm _farm;
     private Player _player;
     private Camera _camera;
+    private Inventory _inventory;
 
-    private Tool _selectedTool = Tool.Hoe;
-    private float _fade; // затемнение экрана после сна, от 1 до 0
+    private int _selectedSlot;
+    private float _fade; // затемнение после сна
+
+    private string _message;
+    private float _messageTimer;
 
     private KeyboardState _keyboard;
     private KeyboardState _prevKeyboard;
+    private int _prevWheel;
 
     public Game1()
     {
@@ -51,15 +58,36 @@ public class Game1 : Game
         _pixel = new Texture2D(GraphicsDevice, 1, 1);
         _pixel.SetData(new[] { Color.White });
 
+        // Шрифт ищем рядом с exe, а если нет — в папке проекта
+        string fontPath = Path.Combine(AppContext.BaseDirectory, "Fonts", "main.ttf");
+        if (!File.Exists(fontPath))
+            fontPath = Path.Combine("Fonts", "main.ttf");
+        _text = new UiText(fontPath);
+
         _world = new World(60, 40);
         _farm = new Farm(_world);
         _player = new Player(_world.PlayerStart);
         _camera = new Camera();
         _camera.Snap(_player.Center, _world);
+
+        // Стартовый инвентарь
+        _inventory = new Inventory();
+        _inventory.Add(Items.Hoe);
+        _inventory.Add(Items.WateringCan);
+        _inventory.Add(Items.ChamomileSeeds, 5);
+        _inventory.Add(Items.MintSeeds, 5);
+        _inventory.Add(Items.WormwoodSeeds, 3);
+
+        _prevWheel = Mouse.GetState().ScrollWheelValue;
     }
 
-    // Нажата именно в этом кадре (а не зажата)
     private bool Pressed(Keys key) => _keyboard.IsKeyDown(key) && _prevKeyboard.IsKeyUp(key);
+
+    private void ShowMessage(string text)
+    {
+        _message = text;
+        _messageTimer = 2f;
+    }
 
     protected override void Update(GameTime gameTime)
     {
@@ -69,18 +97,26 @@ public class Game1 : Game
         if (_keyboard.IsKeyDown(Keys.Escape))
             Exit();
 
-        // Выбор инструмента
-        if (Pressed(Keys.D1) || Pressed(Keys.NumPad1)) _selectedTool = Tool.Hoe;
-        if (Pressed(Keys.D2) || Pressed(Keys.NumPad2)) _selectedTool = Tool.Seeds;
-        if (Pressed(Keys.D3) || Pressed(Keys.NumPad3)) _selectedTool = Tool.WateringCan;
+        // Выбор слота: цифры 1–9 или колёсико мыши
+        for (int i = 0; i < Inventory.Size; i++)
+            if (Pressed(Keys.D1 + i) || Pressed(Keys.NumPad1 + i))
+                _selectedSlot = i;
+
+        int wheel = Mouse.GetState().ScrollWheelValue;
+        if (wheel < _prevWheel) _selectedSlot = (_selectedSlot + 1) % Inventory.Size;
+        if (wheel > _prevWheel) _selectedSlot = (_selectedSlot + Inventory.Size - 1) % Inventory.Size;
+        _prevWheel = wheel;
 
         _player.Update(gameTime, _keyboard, _world);
 
-        // Применить инструмент к клетке перед собой
+        // Использовать выбранный предмет на клетке перед собой
         if (Pressed(Keys.Space) || Pressed(Keys.E))
-            _farm.UseTool(_selectedTool, _player.TargetTile);
+        {
+            string msg = _farm.Interact(_player.TargetTile, _inventory, _selectedSlot);
+            if (msg != null) ShowMessage(msg);
+        }
 
-        // Лечь спать — следующий день
+        // Лечь спать
         if (Pressed(Keys.N))
         {
             _farm.NextDay();
@@ -88,6 +124,7 @@ public class Game1 : Game
         }
 
         _fade = MathF.Max(0f, _fade - dt * 1.5f);
+        _messageTimer = MathF.Max(0f, _messageTimer - dt);
         _camera.Follow(_player.Center, _world, dt);
 
         _prevKeyboard = _keyboard;
@@ -96,7 +133,7 @@ public class Game1 : Game
 
     protected override void Draw(GameTime gameTime)
     {
-        // Шаг 1: мир, сдвинутый камерой
+        // Шаг 1: мир со сдвигом камеры
         GraphicsDevice.SetRenderTarget(_renderTarget);
         GraphicsDevice.Clear(Color.Black);
 
@@ -107,25 +144,34 @@ public class Game1 : Game
         _player.Draw(_spriteBatch, _pixel);
         _spriteBatch.End();
 
-        // Шаг 2: интерфейс поверх, без камеры
+        // Шаг 2: пиксельная часть интерфейса
         _spriteBatch.Begin(samplerState: SamplerState.PointClamp);
         if (_fade > 0f)
             _spriteBatch.Draw(_pixel, new Rectangle(0, 0, VirtualWidth, VirtualHeight), Color.Black * _fade);
-        Hud.Draw(_spriteBatch, _pixel, _farm, _selectedTool);
+        Hud.DrawPixels(_spriteBatch, _pixel, _inventory, _selectedSlot);
         _spriteBatch.End();
 
-        // Шаг 3: растягиваем на окно
+        // Шаг 3: растягиваем картинку на окно
         GraphicsDevice.SetRenderTarget(null);
         GraphicsDevice.Clear(Color.Black);
 
+        var screenRect = GetScreenRect();
         _spriteBatch.Begin(samplerState: SamplerState.PointClamp);
-        _spriteBatch.Draw(_renderTarget, GetScreenRect(), Color.White);
+        _spriteBatch.Draw(_renderTarget, screenRect, Color.White);
+        _spriteBatch.End();
+
+        // Шаг 4: текст поверх, в полном разрешении (чтобы был чётким)
+        _text.Scale = screenRect.Width / VirtualWidth;
+        _text.Offset = screenRect.Location;
+
+        _spriteBatch.Begin();
+        Hud.DrawText(_spriteBatch, _text, _farm, _inventory, _selectedSlot,
+            _message, MathHelper.Clamp(_messageTimer, 0f, 1f));
         _spriteBatch.End();
 
         base.Draw(gameTime);
     }
 
-    // Рамка вокруг клетки, с которой взаимодействует персонаж
     private void DrawTargetHighlight()
     {
         var t = _player.TargetTile;

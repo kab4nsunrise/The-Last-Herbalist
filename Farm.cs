@@ -1,20 +1,18 @@
+using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
 namespace TheLastHerbalist;
 
-public enum Tool
-{
-    Hoe,         // мотыга
-    Seeds,       // семена
-    WateringCan  // лейка
-}
-
 public class Crop
 {
-    public const int MaxStage = 3; // 0 семя, 1 росток, 2 куст, 3 созрело
-    public int Stage;
-    public bool IsMature => Stage >= MaxStage;
+    public ItemData Seed;   // из каких семян растёт (там же — какая трава и сколько дней)
+    public int DaysGrown;   // сколько политых дней уже прошло
+
+    public bool IsMature => DaysGrown >= Seed.GrowthDays;
+
+    // Стадия для отрисовки: 0 семя, 1 росток, 2 куст, 3 созрело
+    public int Stage => IsMature ? 3 : Math.Min(2, DaysGrown * 3 / Seed.GrowthDays);
 }
 
 public class SoilTile
@@ -28,9 +26,9 @@ public class Farm
 {
     private readonly World _world;
     private readonly SoilTile[,] _soil; // null там, где не огород
+    private readonly Random _rng = new();
 
     public int Day { get; private set; } = 1;
-    public int HerbsHarvested { get; private set; }
 
     public Farm(World world)
     {
@@ -43,41 +41,56 @@ public class Farm
                     _soil[x, y] = new SoilTile();
     }
 
-    // Возвращает true, если действие что-то сделало
-    public bool UseTool(Tool tool, Point tile)
+    // Действие с клеткой предметом из выбранного слота.
+    // Возвращает сообщение для игрока или null.
+    public string Interact(Point tile, Inventory inventory, int slotIndex)
     {
-        if (!_world.InBounds(tile.X, tile.Y)) return false;
+        if (!_world.InBounds(tile.X, tile.Y)) return null;
 
         var soil = _soil[tile.X, tile.Y];
-        if (soil == null) return false;
+        if (soil == null) return null;
 
-        // Созревшее растение собираем любым инструментом
+        // Созревшее растение собирается в любом случае
         if (soil.Crop is { IsMature: true })
         {
+            var herb = soil.Crop.Seed.Herb;
+            if (!inventory.HasRoomFor(herb))
+                return "Инвентарь полон";
+
+            inventory.Add(herb);
+            bool gotSeed = _rng.NextDouble() < 0.5 && inventory.Add(soil.Crop.Seed);
             soil.Crop = null;
-            HerbsHarvested++;
-            return true;
+
+            return gotSeed ? $"+1 {herb.Name}, +1 семя" : $"+1 {herb.Name}";
         }
 
-        switch (tool)
+        var stack = inventory.Slots[slotIndex];
+        if (stack == null) return null;
+        var item = stack.Item;
+
+        switch (item.Kind)
         {
-            case Tool.Hoe:
-                if (!soil.Tilled) { soil.Tilled = true; return true; }
-                break;
+            case ItemKind.Tool when item.Tool == ToolType.Hoe:
+                soil.Tilled = true;
+                return null;
 
-            case Tool.Seeds:
-                if (soil.Tilled && soil.Crop == null) { soil.Crop = new Crop(); return true; }
-                break;
+            case ItemKind.Tool when item.Tool == ToolType.WateringCan:
+                if (!soil.Tilled) return "Сначала вскопай землю";
+                soil.Watered = true;
+                return null;
 
-            case Tool.WateringCan:
-                if (soil.Tilled && !soil.Watered) { soil.Watered = true; return true; }
-                break;
+            case ItemKind.Seed:
+                if (!soil.Tilled) return "Сначала вскопай землю";
+                if (soil.Crop != null) return null;
+                soil.Crop = new Crop { Seed = item };
+                inventory.RemoveOne(slotIndex);
+                return null;
         }
 
-        return false;
+        return null;
     }
 
-    // Сон: политые растения подрастают, полив высыхает
+    // Сон: политые растения растут, полив высыхает
     public void NextDay()
     {
         Day++;
@@ -87,7 +100,7 @@ public class Farm
             if (soil == null) continue;
 
             if (soil.Crop != null && soil.Watered && !soil.Crop.IsMature)
-                soil.Crop.Stage++;
+                soil.Crop.DaysGrown++;
 
             soil.Watered = false;
         }
@@ -107,7 +120,6 @@ public class Farm
                 int px = x * World.TileSize;
                 int py = y * World.TileSize;
 
-                // Вскопанная земля: мокрая темнее
                 var ground = soil.Watered ? new Color(62, 42, 28) : new Color(88, 58, 36);
                 var furrow = soil.Watered ? new Color(48, 32, 22) : new Color(70, 46, 28);
                 sb.Draw(pixel, new Rectangle(px, py, World.TileSize, World.TileSize), ground);
@@ -124,6 +136,7 @@ public class Farm
     {
         var stem = new Color(90, 160, 70);
         var leaf = new Color(70, 140, 60);
+        var herb = crop.Seed.Herb;
 
         switch (crop.Stage)
         {
@@ -146,13 +159,13 @@ public class Farm
                 sb.Draw(pixel, new Rectangle(px + 5, py + 10, 2, 1), leaf);
                 break;
 
-            default: // созревшая трава с цветками — можно собирать
+            default: // созрело: цветок в цветах конкретной травы
                 sb.Draw(pixel, new Rectangle(px + 7, py + 4, 1, 8), stem);
                 sb.Draw(pixel, new Rectangle(px + 4, py + 7, 3, 2), leaf);
                 sb.Draw(pixel, new Rectangle(px + 8, py + 6, 3, 2), leaf);
                 sb.Draw(pixel, new Rectangle(px + 4, py + 10, 3, 1), leaf);
-                sb.Draw(pixel, new Rectangle(px + 6, py + 1, 3, 3), new Color(150, 100, 190));
-                sb.Draw(pixel, new Rectangle(px + 7, py + 1, 1, 1), new Color(200, 160, 230));
+                sb.Draw(pixel, new Rectangle(px + 5, py + 1, 5, 4), herb.Color);
+                sb.Draw(pixel, new Rectangle(px + 7, py + 2, 1, 2), herb.Accent);
                 break;
         }
     }

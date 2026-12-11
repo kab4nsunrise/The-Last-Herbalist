@@ -1,0 +1,124 @@
+using System;
+using Microsoft.Xna.Framework;
+
+namespace TheLastHerbalist;
+
+public enum ItemKind { Tool, Seed, Herb }
+public enum ToolType { None, Hoe, WateringCan }
+
+// Описание предмета: что это, как называется, как выглядит
+public class ItemData
+{
+    public string Name;
+    public ItemKind Kind;
+    public ToolType Tool;
+    public ItemData Herb;     // для семян: какая трава из них вырастет
+    public int GrowthDays;    // для семян: сколько политых дней нужно расти
+    public Color Color;       // основной цвет (цветок/листья)
+    public Color Accent;      // второй цвет (серединка цветка)
+
+    public bool Stackable => Kind != ItemKind.Tool;
+}
+
+// Все предметы игры в одном месте
+public static class Items
+{
+    public static readonly ItemData Hoe = new() { Name = "Мотыга", Kind = ItemKind.Tool, Tool = ToolType.Hoe };
+    public static readonly ItemData WateringCan = new() { Name = "Лейка", Kind = ItemKind.Tool, Tool = ToolType.WateringCan };
+
+    // Травы
+    public static readonly ItemData Chamomile = new()
+    {
+        Name = "Ромашка", Kind = ItemKind.Herb,
+        Color = new Color(240, 240, 230), Accent = new Color(230, 200, 60)
+    };
+    public static readonly ItemData Mint = new()
+    {
+        Name = "Мята", Kind = ItemKind.Herb,
+        Color = new Color(110, 200, 130), Accent = new Color(170, 230, 180)
+    };
+    public static readonly ItemData Wormwood = new()
+    {
+        Name = "Полынь", Kind = ItemKind.Herb,
+        Color = new Color(170, 180, 165), Accent = new Color(205, 210, 190)
+    };
+
+    // Семена
+    public static readonly ItemData ChamomileSeeds = new()
+    {
+        Name = "Семена ромашки", Kind = ItemKind.Seed, Herb = Chamomile, GrowthDays = 3,
+        Color = Chamomile.Color, Accent = Chamomile.Accent
+    };
+    public static readonly ItemData MintSeeds = new()
+    {
+        Name = "Семена мяты", Kind = ItemKind.Seed, Herb = Mint, GrowthDays = 2,
+        Color = Mint.Color, Accent = Mint.Accent
+    };
+    public static readonly ItemData WormwoodSeeds = new()
+    {
+        Name = "Семена полыни", Kind = ItemKind.Seed, Herb = Wormwood, GrowthDays = 5,
+        Color = Wormwood.Color, Accent = Wormwood.Accent
+    };
+}
+
+public class ItemStack
+{
+    public ItemData Item;
+    public int Count;
+
+    public ItemStack(ItemData item, int count)
+    {
+        Item = item;
+        Count = count;
+    }
+}
+
+public class Inventory
+{
+    public const int Size = 9;
+    public readonly ItemStack[] Slots = new ItemStack[Size];
+
+    // Добавить предмет: сначала в существующую стопку, иначе в пустой слот
+    public bool Add(ItemData item, int count = 1)
+    {
+        if (item.Stackable)
+        {
+            foreach (var stack in Slots)
+            {
+                if (stack != null && stack.Item == item)
+                {
+                    stack.Count += count;
+                    return true;
+                }
+            }
+        }
+
+        for (int i = 0; i < Size; i++)
+        {
+            if (Slots[i] == null)
+            {
+                Slots[i] = new ItemStack(item, count);
+                return true;
+            }
+        }
+
+        return false; // инвентарь полон
+    }
+
+    public bool HasRoomFor(ItemData item)
+    {
+        if (item.Stackable && Array.Exists(Slots, s => s != null && s.Item == item))
+            return true;
+        return Array.Exists(Slots, s => s == null);
+    }
+
+    public void RemoveOne(int index)
+    {
+        var stack = Slots[index];
+        if (stack == null) return;
+
+        stack.Count--;
+        if (stack.Count <= 0)
+            Slots[index] = null;
+    }
+}
