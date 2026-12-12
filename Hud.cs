@@ -45,6 +45,8 @@ public static class Hud
     {
         text.Draw(sb, $"День {farm.Day}", new Vector2(4, 2), TextColor);
 
+        text.Draw(sb, "J — журнал   F5 — сохранить", new Vector2(4, 12), new Color(170, 160, 140), 6);
+
         string coins = inventory.Coins.ToString();
         var coinSize = text.Measure(coins);
         text.Draw(sb, coins, new Vector2(Game1.VirtualWidth - 14 - coinSize.X, 2), TextColor);

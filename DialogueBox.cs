@@ -76,7 +76,7 @@ public class DialogueBox
     }
 
     // Перенос длинной фразы на несколько строк по словам
-    private static List<string> Wrap(UiText text, string s, float maxWidth)
+    public static List<string> Wrap(UiText text, string s, float maxWidth, float size = TextSize)
     {
         var result = new List<string>();
         string line = "";
@@ -84,7 +84,7 @@ public class DialogueBox
         foreach (var word in s.Split(' '))
         {
             string test = line.Length == 0 ? word : line + " " + word;
-            if (text.Measure(test, TextSize).X > maxWidth && line.Length > 0)
+            if (text.Measure(test, size).X > maxWidth && line.Length > 0)
             {
                 result.Add(line);
                 line = word;

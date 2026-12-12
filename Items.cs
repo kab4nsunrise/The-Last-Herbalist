@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 
 namespace TheLastHerbalist;
@@ -9,6 +10,7 @@ public enum ToolType { None, Hoe, WateringCan }
 // Описание предмета: что это, как называется, как выглядит
 public class ItemData
 {
+    public string Id;         // постоянное имя для сохранений
     public string Name;
     public ItemKind Kind;
     public ToolType Tool;
@@ -23,59 +25,79 @@ public class ItemData
 // Все предметы игры в одном месте
 public static class Items
 {
-    public static readonly ItemData Hoe = new() { Name = "Мотыга", Kind = ItemKind.Tool, Tool = ToolType.Hoe };
-    public static readonly ItemData WateringCan = new() { Name = "Лейка", Kind = ItemKind.Tool, Tool = ToolType.WateringCan };
+    public static readonly ItemData Hoe = new() { Id = "hoe", Name = "Мотыга", Kind = ItemKind.Tool, Tool = ToolType.Hoe };
+    public static readonly ItemData WateringCan = new() { Id = "watering_can", Name = "Лейка", Kind = ItemKind.Tool, Tool = ToolType.WateringCan };
 
     // Травы
     public static readonly ItemData Chamomile = new()
     {
-        Name = "Ромашка", Kind = ItemKind.Herb,
+        Id = "chamomile", Name = "Ромашка", Kind = ItemKind.Herb,
         Color = new Color(240, 240, 230), Accent = new Color(230, 200, 60)
     };
     public static readonly ItemData Mint = new()
     {
-        Name = "Мята", Kind = ItemKind.Herb,
+        Id = "mint", Name = "Мята", Kind = ItemKind.Herb,
         Color = new Color(110, 200, 130), Accent = new Color(170, 230, 180)
     };
     public static readonly ItemData Wormwood = new()
     {
-        Name = "Полынь", Kind = ItemKind.Herb,
+        Id = "wormwood", Name = "Полынь", Kind = ItemKind.Herb,
         Color = new Color(170, 180, 165), Accent = new Color(205, 210, 190)
     };
 
     // Семена
     public static readonly ItemData ChamomileSeeds = new()
     {
-        Name = "Семена ромашки", Kind = ItemKind.Seed, Herb = Chamomile, GrowthDays = 3,
+        Id = "chamomile_seeds", Name = "Семена ромашки", Kind = ItemKind.Seed, Herb = Chamomile, GrowthDays = 3,
         Color = Chamomile.Color, Accent = Chamomile.Accent
     };
     public static readonly ItemData MintSeeds = new()
     {
-        Name = "Семена мяты", Kind = ItemKind.Seed, Herb = Mint, GrowthDays = 2,
+        Id = "mint_seeds", Name = "Семена мяты", Kind = ItemKind.Seed, Herb = Mint, GrowthDays = 2,
         Color = Mint.Color, Accent = Mint.Accent
     };
     public static readonly ItemData WormwoodSeeds = new()
     {
-        Name = "Семена полыни", Kind = ItemKind.Seed, Herb = Wormwood, GrowthDays = 5,
+        Id = "wormwood_seeds", Name = "Семена полыни", Kind = ItemKind.Seed, Herb = Wormwood, GrowthDays = 5,
         Color = Wormwood.Color, Accent = Wormwood.Accent
     };
 
     // Зелья
     public static readonly ItemData SleepTea = new()
     {
-        Name = "Отвар от бессонницы", Kind = ItemKind.Potion,
+        Id = "sleep_tea", Name = "Отвар от бессонницы", Kind = ItemKind.Potion,
         Color = new Color(235, 210, 120), Accent = new Color(255, 240, 180)
     };
     public static readonly ItemData ColdTincture = new()
     {
-        Name = "Настой от простуды", Kind = ItemKind.Potion,
+        Id = "cold_tincture", Name = "Настой от простуды", Kind = ItemKind.Potion,
         Color = new Color(90, 190, 150), Accent = new Color(160, 230, 200)
     };
     public static readonly ItemData FeverTincture = new()
     {
-        Name = "Горькая настойка от лихорадки", Kind = ItemKind.Potion,
+        Id = "fever_tincture", Name = "Горькая настойка от лихорадки", Kind = ItemKind.Potion,
         Color = new Color(120, 90, 160), Accent = new Color(180, 150, 210)
     };
+
+    // Поиск предмета по идентификатору (нужен при загрузке сохранения).
+    // Объявлен последним, чтобы все предметы выше уже были созданы.
+    private static readonly Dictionary<string, ItemData> ById = new()
+    {
+        [Hoe.Id] = Hoe,
+        [WateringCan.Id] = WateringCan,
+        [Chamomile.Id] = Chamomile,
+        [Mint.Id] = Mint,
+        [Wormwood.Id] = Wormwood,
+        [ChamomileSeeds.Id] = ChamomileSeeds,
+        [MintSeeds.Id] = MintSeeds,
+        [WormwoodSeeds.Id] = WormwoodSeeds,
+        [SleepTea.Id] = SleepTea,
+        [ColdTincture.Id] = ColdTincture,
+        [FeverTincture.Id] = FeverTincture,
+    };
+
+    public static ItemData Find(string id) =>
+        id != null && ById.TryGetValue(id, out var item) ? item : null;
 }
 
 public class ItemStack

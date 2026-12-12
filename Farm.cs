@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -39,6 +40,59 @@ public class Farm
             for (int y = 0; y < world.Height; y++)
                 if (world.GetTile(x, y) == TileType.Soil)
                     _soil[x, y] = new SoilTile();
+    }
+
+    // Состояние огорода для сохранения
+    public List<SoilSave> ExportSoil()
+    {
+        var list = new List<SoilSave>();
+
+        for (int x = 0; x < _world.Width; x++)
+        {
+            for (int y = 0; y < _world.Height; y++)
+            {
+                var soil = _soil[x, y];
+                if (soil == null || (!soil.Tilled && soil.Crop == null)) continue;
+
+                list.Add(new SoilSave
+                {
+                    X = x,
+                    Y = y,
+                    Tilled = soil.Tilled,
+                    Watered = soil.Watered,
+                    SeedId = soil.Crop?.Seed.Id,
+                    DaysGrown = soil.Crop?.DaysGrown ?? 0
+                });
+            }
+        }
+
+        return list;
+    }
+
+    public void ImportSoil(List<SoilSave> saved, int day)
+    {
+        Day = day;
+
+        // Сначала сбрасываем всю землю, потом накладываем сохранённое
+        for (int x = 0; x < _world.Width; x++)
+            for (int y = 0; y < _world.Height; y++)
+                if (_soil[x, y] != null)
+                    _soil[x, y] = new SoilTile();
+
+        foreach (var s in saved)
+        {
+            if (!_world.InBounds(s.X, s.Y)) continue;
+
+            var soil = _soil[s.X, s.Y];
+            if (soil == null) continue;
+
+            soil.Tilled = s.Tilled;
+            soil.Watered = s.Watered;
+
+            var seed = Items.Find(s.SeedId);
+            if (seed != null)
+                soil.Crop = new Crop { Seed = seed, DaysGrown = s.DaysGrown };
+        }
     }
 
     // Действие с клеткой предметом из выбранного слота.

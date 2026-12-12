@@ -34,6 +34,8 @@ public class Npc
     public string[] ReminderLines;
     public string[] ThanksLines;
     public string[] AfterLines;
+    public string QuestTitle;
+    public string QuestDescription;
 
     // Внешний вид
     public Color Dress = new(150, 70, 60);
@@ -172,6 +174,8 @@ public class Npc
         Home = home,
         WantedPotion = Items.SleepTea,
         Reward = 30,
+        QuestTitle = "Бессонница Ганны",
+        QuestDescription = "Ганна третью ночь не спит: в лесу кто-то зовёт её по имени. Она просит отвар от бессонницы.",
         IntroLines = new[]
         {
             "О, ты новый знахарь? Слава богам, хоть кто-то остался в этой глуши.",

@@ -27,6 +27,7 @@ public class Game1 : Game
     private readonly List<Npc> _npcs = new();
     private readonly BrewingMenu _brewing = new();
     private readonly DialogueBox _dialogue = new();
+    private readonly Journal _journal = new();
 
     private int _selectedSlot;
     private float _fade;      // затемнение после сна
@@ -87,6 +88,14 @@ public class Game1 : Game
         _inventory.Add(Items.WormwoodSeeds, 3);
 
         _prevWheel = Mouse.GetState().ScrollWheelValue;
+
+        // Если есть сохранение, продолжаем с него
+        var save = SaveSystem.Load();
+        if (save != null)
+        {
+            ApplySaveData(save);
+            ShowMessage("Игра загружена");
+        }
     }
 
     private bool Pressed(Keys key) => _keyboard.IsKeyDown(key) && _prevKeyboard.IsKeyUp(key);
@@ -117,8 +126,22 @@ public class Game1 : Game
             return;
         }
 
+        if (_journal.IsOpen)
+        {
+            if (Pressed(Keys.Escape) || Pressed(Keys.J))
+                _journal.Close();
+            FinishUpdate(gameTime, dt);
+            return;
+        }
+
         if (Pressed(Keys.Escape))
             Exit();
+
+        if (Pressed(Keys.J))
+            _journal.Open();
+
+        if (Pressed(Keys.F5))
+            SaveGame("Игра сохранена");
 
         // Выбор слота: цифры 1–9 или колёсико мыши
         for (int i = 0; i < Inventory.Size; i++)
@@ -158,9 +181,75 @@ public class Game1 : Game
         {
             _farm.NextDay();
             _fade = 1f;
+            SaveGame($"День {_farm.Day}. Игра сохранена");
         }
 
         FinishUpdate(gameTime, dt);
+    }
+
+    private void SaveGame(string message)
+    {
+        try
+        {
+            SaveSystem.Save(CreateSaveData());
+            ShowMessage(message);
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"Ошибка сохранения: {e}");
+            ShowMessage("Не удалось сохранить");
+        }
+    }
+
+    private SaveData CreateSaveData()
+    {
+        var data = new SaveData
+        {
+            Day = _farm.Day,
+            Coins = _inventory.Coins,
+            PlayerX = _player.Position.X,
+            PlayerY = _player.Position.Y,
+            SelectedSlot = _selectedSlot,
+            Soil = _farm.ExportSoil()
+        };
+
+        for (int i = 0; i < Inventory.Size; i++)
+        {
+            var stack = _inventory.Slots[i];
+            if (stack != null)
+                data.Slots.Add(new SlotSave { Index = i, ItemId = stack.Item.Id, Count = stack.Count });
+        }
+
+        foreach (var npc in _npcs)
+            data.Quests[npc.Name] = (int)npc.State;
+
+        return data;
+    }
+
+    private void ApplySaveData(SaveData data)
+    {
+        _inventory.Coins = data.Coins;
+
+        for (int i = 0; i < Inventory.Size; i++)
+            _inventory.Slots[i] = null;
+
+        foreach (var s in data.Slots)
+        {
+            var item = Items.Find(s.ItemId);
+            if (item != null && s.Index >= 0 && s.Index < Inventory.Size)
+                _inventory.Slots[s.Index] = new ItemStack(item, s.Count);
+        }
+
+        _farm.ImportSoil(data.Soil, data.Day);
+
+        _player.Position = new Vector2(data.PlayerX, data.PlayerY);
+        _selectedSlot = Math.Clamp(data.SelectedSlot, 0, Inventory.Size - 1);
+
+        foreach (var npc in _npcs)
+            if (data.Quests.TryGetValue(npc.Name, out int state))
+                npc.State = (QuestState)state;
+
+        _camera.Snap(_player.Center, _world);
     }
 
     private void UpdateDialogue()
@@ -252,6 +341,7 @@ public class Game1 : Game
         Hud.DrawPixels(_spriteBatch, _pixel, _inventory, _selectedSlot);
         _brewing.DrawPixels(_spriteBatch, _pixel);
         _dialogue.DrawPixels(_spriteBatch, _pixel);
+        _journal.DrawPixels(_spriteBatch, _pixel);
         _spriteBatch.End();
 
         // Шаг 3: растягиваем картинку на окно
@@ -272,6 +362,7 @@ public class Game1 : Game
             _message, MathHelper.Clamp(_messageTimer, 0f, 1f), GetHint());
         _brewing.DrawText(_spriteBatch, _text, _inventory);
         _dialogue.DrawText(_spriteBatch, _text);
+        _journal.DrawText(_spriteBatch, _text, _npcs, _inventory);
         _spriteBatch.End();
 
         base.Draw(gameTime);
@@ -293,7 +384,7 @@ public class Game1 : Game
 
     private string GetHint()
     {
-        if (_dialogue.IsOpen || _brewing.IsOpen) return null;
+        if (_dialogue.IsOpen || _brewing.IsOpen || _journal.IsOpen) return null;
 
         var npc = FindTargetNpc();
         if (npc != null) return $"Пробел — поговорить: {npc.Name}";
