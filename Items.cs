@@ -95,6 +95,8 @@ public class Inventory
     public const int Size = 9;
     public readonly ItemStack[] Slots = new ItemStack[Size];
 
+    public int Coins;
+
     // Добавить предмет: сначала в существующую стопку, иначе в пустой слот
     public bool Add(ItemData item, int count = 1)
     {

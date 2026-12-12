@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
@@ -16,6 +17,10 @@ public class Player
     public const int Height = 14;
 
     public Vector2 Center => Position + new Vector2(Width / 2f, Height / 2f);
+
+    // Хитбокс — только ноги (нижние 5 пикселей), как в Stardew:
+    // голова может заходить «за» дерево, а ноги — нет
+    public Box FeetBox => new(Position.X + 1, Position.Y + Height - 5, Position.X + Width - 1, Position.Y + Height);
 
     // Куда смотрит персонаж
     public Facing Facing { get; private set; } = Facing.Down;
@@ -45,7 +50,7 @@ public class Player
         Position = startPosition;
     }
 
-    public void Update(GameTime gameTime, KeyboardState keyboard, World world)
+    public void Update(GameTime gameTime, KeyboardState keyboard, World world, IReadOnlyList<Npc> npcs)
     {
         var direction = Vector2.Zero;
 
@@ -70,30 +75,22 @@ public class Player
         // Двигаемся по осям отдельно: так можно скользить вдоль стены,
         // а не застревать, если упёрся по диагонали
         Position.X += move.X;
-        if (CollidesWith(world)) Position.X -= move.X;
+        if (CollidesWith(world, npcs)) Position.X -= move.X;
 
         Position.Y += move.Y;
-        if (CollidesWith(world)) Position.Y -= move.Y;
+        if (CollidesWith(world, npcs)) Position.Y -= move.Y;
     }
 
-    // Хитбокс — только ноги (нижние 5 пикселей), как в Stardew:
-    // голова может заходить «за» дерево, а ноги — нет
-    private bool CollidesWith(World world)
+    private bool CollidesWith(World world, IReadOnlyList<Npc> npcs)
     {
-        float left = Position.X + 1;
-        float right = Position.X + Width - 1;
-        float top = Position.Y + Height - 5;
-        float bottom = Position.Y + Height;
+        var feet = FeetBox;
 
-        int tx0 = (int)MathF.Floor(left / World.TileSize);
-        int tx1 = (int)MathF.Floor((right - 0.01f) / World.TileSize);
-        int ty0 = (int)MathF.Floor(top / World.TileSize);
-        int ty1 = (int)MathF.Floor((bottom - 0.01f) / World.TileSize);
+        if (world.BoxCollides(feet))
+            return true;
 
-        for (int tx = tx0; tx <= tx1; tx++)
-            for (int ty = ty0; ty <= ty1; ty++)
-                if (world.IsSolid(tx, ty))
-                    return true;
+        foreach (var npc in npcs)
+            if (feet.Overlaps(npc.FeetBox))
+                return true;
 
         return false;
     }

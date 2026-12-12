@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -23,10 +24,13 @@ public class Game1 : Game
     private Player _player;
     private Camera _camera;
     private Inventory _inventory;
+    private readonly List<Npc> _npcs = new();
     private readonly BrewingMenu _brewing = new();
+    private readonly DialogueBox _dialogue = new();
 
     private int _selectedSlot;
-    private float _fade; // затемнение после сна
+    private float _fade;      // затемнение после сна
+    private float _time;      // общее время, для анимаций
 
     private string _message;
     private float _messageTimer;
@@ -71,6 +75,9 @@ public class Game1 : Game
         _camera = new Camera();
         _camera.Snap(_player.Center, _world);
 
+        // Жители деревни
+        _npcs.Add(Npc.CreateGanna(new Vector2(35 * World.TileSize, 24 * World.TileSize)));
+
         // Стартовый инвентарь
         _inventory = new Inventory();
         _inventory.Add(Items.Hoe);
@@ -87,7 +94,7 @@ public class Game1 : Game
     private void ShowMessage(string text)
     {
         _message = text;
-        _messageTimer = 2f;
+        _messageTimer = 2.5f;
     }
 
     protected override void Update(GameTime gameTime)
@@ -95,7 +102,14 @@ public class Game1 : Game
         _keyboard = Keyboard.GetState();
         float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
 
-        // Пока открыт котёл, управляем только им
+        // Диалог и котёл забирают управление на себя
+        if (_dialogue.IsOpen)
+        {
+            UpdateDialogue();
+            FinishUpdate(gameTime, dt);
+            return;
+        }
+
         if (_brewing.IsOpen)
         {
             UpdateBrewing();
@@ -116,12 +130,19 @@ public class Game1 : Game
         if (wheel > _prevWheel) _selectedSlot = (_selectedSlot + Inventory.Size - 1) % Inventory.Size;
         _prevWheel = wheel;
 
-        _player.Update(gameTime, _keyboard, _world);
+        _player.Update(gameTime, _keyboard, _world, _npcs);
+        foreach (var npc in _npcs)
+            npc.Update(dt, _world, _player, _npcs);
 
-        // Действие с клеткой перед собой: котёл или огород
+        // Действие с тем, что перед персонажем: житель, котёл или огород
         if (Pressed(Keys.Space) || Pressed(Keys.E))
         {
-            if (IsFacingCauldron())
+            var npc = FindTargetNpc();
+            if (npc != null)
+            {
+                Talk(npc);
+            }
+            else if (IsFacingCauldron())
             {
                 _brewing.Open();
             }
@@ -142,6 +163,14 @@ public class Game1 : Game
         FinishUpdate(gameTime, dt);
     }
 
+    private void UpdateDialogue()
+    {
+        if (Pressed(Keys.Escape))
+            _dialogue.Skip();
+        else if (Pressed(Keys.Space) || Pressed(Keys.E) || Pressed(Keys.Enter))
+            _dialogue.Advance();
+    }
+
     private void UpdateBrewing()
     {
         if (Pressed(Keys.Escape) || Pressed(Keys.E))
@@ -160,12 +189,41 @@ public class Game1 : Game
     // То, что происходит каждый кадр в любом режиме
     private void FinishUpdate(GameTime gameTime, float dt)
     {
+        _time += dt;
         _fade = MathF.Max(0f, _fade - dt * 1.5f);
         _messageTimer = MathF.Max(0f, _messageTimer - dt);
         _camera.Follow(_player.Center, _world, dt);
 
         _prevKeyboard = _keyboard;
         base.Update(gameTime);
+    }
+
+    private void Talk(Npc npc)
+    {
+        npc.Talking = true;
+        npc.FaceTowards(_player.Center);
+
+        var result = npc.StartDialogue(_inventory);
+        _dialogue.Open(npc.Name, result.Lines, () =>
+        {
+            string msg = result.OnFinish?.Invoke();
+            npc.Talking = false;
+            if (msg != null) ShowMessage(msg);
+        });
+    }
+
+    // Житель, стоящий в клетке перед персонажем
+    private Npc FindTargetNpc()
+    {
+        var t = _player.TargetTile;
+        var area = new Rectangle(t.X * World.TileSize - 2, t.Y * World.TileSize - 2,
+                                 World.TileSize + 4, World.TileSize + 4);
+
+        foreach (var npc in _npcs)
+            if (npc.BodyRect.Intersects(area))
+                return npc;
+
+        return null;
     }
 
     private bool IsFacingCauldron()
@@ -184,7 +242,7 @@ public class Game1 : Game
         _world.Draw(_spriteBatch, _pixel, _camera);
         _farm.Draw(_spriteBatch, _pixel, _camera);
         DrawTargetHighlight();
-        _player.Draw(_spriteBatch, _pixel);
+        DrawCharacters();
         _spriteBatch.End();
 
         // Шаг 2: пиксельная часть интерфейса
@@ -193,6 +251,7 @@ public class Game1 : Game
             _spriteBatch.Draw(_pixel, new Rectangle(0, 0, VirtualWidth, VirtualHeight), Color.Black * _fade);
         Hud.DrawPixels(_spriteBatch, _pixel, _inventory, _selectedSlot);
         _brewing.DrawPixels(_spriteBatch, _pixel);
+        _dialogue.DrawPixels(_spriteBatch, _pixel);
         _spriteBatch.End();
 
         // Шаг 3: растягиваем картинку на окно
@@ -204,18 +263,42 @@ public class Game1 : Game
         _spriteBatch.Draw(_renderTarget, screenRect, Color.White);
         _spriteBatch.End();
 
-        // Шаг 4: текст поверх, в полном разрешении (чтобы был чётким)
+        // Шаг 4: текст поверх, в полном разрешении
         _text.Scale = screenRect.Width / VirtualWidth;
         _text.Offset = screenRect.Location;
 
         _spriteBatch.Begin();
-        string hint = !_brewing.IsOpen && IsFacingCauldron() ? "Пробел — открыть котёл" : null;
         Hud.DrawText(_spriteBatch, _text, _farm, _inventory, _selectedSlot,
-            _message, MathHelper.Clamp(_messageTimer, 0f, 1f), hint);
+            _message, MathHelper.Clamp(_messageTimer, 0f, 1f), GetHint());
         _brewing.DrawText(_spriteBatch, _text, _inventory);
+        _dialogue.DrawText(_spriteBatch, _text);
         _spriteBatch.End();
 
         base.Draw(gameTime);
+    }
+
+    // Персонаж и жители: кто ниже по экрану, тот рисуется поверх
+    private void DrawCharacters()
+    {
+        foreach (var npc in _npcs)
+            if (npc.Position.Y <= _player.Position.Y)
+                npc.Draw(_spriteBatch, _pixel, npc.HasSomethingToSay(_inventory), _time);
+
+        _player.Draw(_spriteBatch, _pixel);
+
+        foreach (var npc in _npcs)
+            if (npc.Position.Y > _player.Position.Y)
+                npc.Draw(_spriteBatch, _pixel, npc.HasSomethingToSay(_inventory), _time);
+    }
+
+    private string GetHint()
+    {
+        if (_dialogue.IsOpen || _brewing.IsOpen) return null;
+
+        var npc = FindTargetNpc();
+        if (npc != null) return $"Пробел — поговорить: {npc.Name}";
+        if (IsFacingCauldron()) return "Пробел — открыть котёл";
+        return null;
     }
 
     private void DrawTargetHighlight()

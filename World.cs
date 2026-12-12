@@ -106,6 +106,22 @@ public class World
         return new Rectangle(startX, startY, endX - startX + 1, endY - startY + 1);
     }
 
+    // Задевает ли прямоугольник непроходимые тайлы
+    public bool BoxCollides(Box b)
+    {
+        int tx0 = (int)MathF.Floor(b.L / TileSize);
+        int tx1 = (int)MathF.Floor((b.R - 0.01f) / TileSize);
+        int ty0 = (int)MathF.Floor(b.T / TileSize);
+        int ty1 = (int)MathF.Floor((b.B - 0.01f) / TileSize);
+
+        for (int tx = tx0; tx <= tx1; tx++)
+            for (int ty = ty0; ty <= ty1; ty++)
+                if (IsSolid(tx, ty))
+                    return true;
+
+        return false;
+    }
+
     public bool IsSolid(int tx, int ty)
     {
         if (tx < 0 || ty < 0 || tx >= Width || ty >= Height)

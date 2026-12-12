@@ -18,6 +18,12 @@ public static class Hud
     // Пиксельный слой интерфейса (рисуется в 320x180)
     public static void DrawPixels(SpriteBatch sb, Texture2D pixel, Inventory inventory, int selected)
     {
+        // Значок монеты справа сверху
+        int cx = Game1.VirtualWidth - 10;
+        sb.Draw(pixel, new Rectangle(cx + 1, 4, 4, 6), new Color(230, 190, 60));
+        sb.Draw(pixel, new Rectangle(cx, 5, 6, 4), new Color(230, 190, 60));
+        sb.Draw(pixel, new Rectangle(cx + 2, 6, 2, 2), new Color(250, 225, 120));
+
         for (int i = 0; i < Inventory.Size; i++)
         {
             int x = SlotX(i);
@@ -38,6 +44,10 @@ public static class Hud
                                 int selected, string message, float messageAlpha, string hint)
     {
         text.Draw(sb, $"День {farm.Day}", new Vector2(4, 2), TextColor);
+
+        string coins = inventory.Coins.ToString();
+        var coinSize = text.Measure(coins);
+        text.Draw(sb, coins, new Vector2(Game1.VirtualWidth - 14 - coinSize.X, 2), TextColor);
 
         // Количество предметов в углу слота
         for (int i = 0; i < Inventory.Size; i++)
