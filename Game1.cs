@@ -13,6 +13,10 @@ public class Game1 : Game
     public const int VirtualWidth = 320;
     public const int VirtualHeight = 180;
 
+    // Какие листы персонажей используем (имена файлов из Assets/Characters)
+    private const string PlayerSkin = "Villager3";
+    private const string GannaSkin = "OldWoman";
+
     private readonly GraphicsDeviceManager _graphics;
     private SpriteBatch _spriteBatch;
     private RenderTarget2D _renderTarget;
@@ -25,6 +29,7 @@ public class Game1 : Game
     private Camera _camera;
     private Inventory _inventory;
     private readonly List<Npc> _npcs = new();
+    private readonly List<DrawItem> _drawItems = new();
     private readonly BrewingMenu _brewing = new();
     private readonly DialogueBox _dialogue = new();
     private readonly Journal _journal = new();
@@ -71,13 +76,16 @@ public class Game1 : Game
         _text = new UiText(fontPath);
 
         _world = new World(60, 40);
+        _world.LoadContent(GraphicsDevice);
         _farm = new Farm(_world);
         _player = new Player(_world.PlayerStart);
+        _player.Sprite = new CharacterSprite(Assets.Load(GraphicsDevice, $"Characters/{PlayerSkin}.png"));
         _camera = new Camera();
         _camera.Snap(_player.Center, _world);
 
         // Жители деревни
         _npcs.Add(Npc.CreateGanna(new Vector2(35 * World.TileSize, 24 * World.TileSize)));
+        _npcs[0].Sprite = new CharacterSprite(Assets.Load(GraphicsDevice, $"Characters/{GannaSkin}.png"));
 
         // Стартовый инвентарь
         _inventory = new Inventory();
@@ -328,10 +336,10 @@ public class Game1 : Game
         GraphicsDevice.Clear(Color.Black);
 
         _spriteBatch.Begin(samplerState: SamplerState.PointClamp, transformMatrix: _camera.Transform);
-        _world.Draw(_spriteBatch, _pixel, _camera);
+        _world.DrawGround(_spriteBatch, _pixel, _camera);
         _farm.Draw(_spriteBatch, _pixel, _camera);
         DrawTargetHighlight();
-        DrawCharacters();
+        DrawObjects();
         _spriteBatch.End();
 
         // Шаг 2: пиксельная часть интерфейса
@@ -368,18 +376,26 @@ public class Game1 : Game
         base.Draw(gameTime);
     }
 
-    // Персонаж и жители: кто ниже по экрану, тот рисуется поверх
-    private void DrawCharacters()
+    // Деревья, жители и персонаж рисуются вместе: кто ниже по экрану, тот поверх
+    private void DrawObjects()
     {
-        foreach (var npc in _npcs)
-            if (npc.Position.Y <= _player.Position.Y)
-                npc.Draw(_spriteBatch, _pixel, npc.HasSomethingToSay(_inventory), _time);
-
-        _player.Draw(_spriteBatch, _pixel);
+        _drawItems.Clear();
+        _world.CollectObjects(_camera, _drawItems);
 
         foreach (var npc in _npcs)
-            if (npc.Position.Y > _player.Position.Y)
-                npc.Draw(_spriteBatch, _pixel, npc.HasSomethingToSay(_inventory), _time);
+        {
+            var n = npc;
+            _drawItems.Add(new DrawItem(n.Position.Y + Npc.Height,
+                sb => n.Draw(sb, _pixel, n.HasSomethingToSay(_inventory), _time)));
+        }
+
+        _drawItems.Add(new DrawItem(_player.Position.Y + Player.Height,
+            sb => _player.Draw(sb, _pixel)));
+
+        _drawItems.Sort((a, b) => a.SortY.CompareTo(b.SortY));
+
+        foreach (var item in _drawItems)
+            item.Draw(_spriteBatch);
     }
 
     private string GetHint()

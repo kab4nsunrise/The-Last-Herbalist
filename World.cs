@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -14,13 +15,39 @@ public enum TileType
     Cauldron  // котёл знахаря
 }
 
+// Предмет, который рисуется с сортировкой по высоте (деревья, персонажи)
+public readonly record struct DrawItem(float SortY, Action<SpriteBatch> Draw);
+
 public class World
 {
     public const int TileSize = 16;
+    public const int ForestRows = 7; // верхние строки карты — тёмный лес
 
     public readonly int Width;   // в тайлах
     public readonly int Height;  // в тайлах
     private readonly TileType[,] _tiles;
+
+    // Листы с картинками
+    private Texture2D _floor;
+    private Texture2D _water;
+    private Texture2D _nature;
+
+    // Где на листах лежат нужные картинки (в пикселях)
+    private static readonly Rectangle[] GrassVariants =
+    {
+        new(0, 192, 16, 16),   // чистая трава
+        new(16, 192, 16, 16),  // травинки
+        new(32, 192, 16, 16),
+        new(48, 192, 16, 16),
+        new(64, 192, 16, 16),
+    };
+    private static readonly Rectangle DirtSource = new(320, 160, 16, 16); // земля огорода
+    private static readonly Rectangle PathSource = new(16, 16, 16, 16);  // песчаная тропа
+
+    private static readonly Rectangle TreeLime = new(0, 0, 32, 32);
+    private static readonly Rectangle TreePine = new(32, 0, 32, 32);
+    private static readonly Rectangle TreeDead = new(64, 0, 32, 32);
+    private static readonly Rectangle TreeOak = new(96, 0, 32, 32);
 
     public int PixelWidth => Width * TileSize;
     public int PixelHeight => Height * TileSize;
@@ -34,6 +61,13 @@ public class World
 
         Generate();
         PlayerStart = new Vector2(30 * TileSize, 22 * TileSize);
+    }
+
+    public void LoadContent(GraphicsDevice device)
+    {
+        _floor = Assets.Load(device, "Tilesets/TilesetFloor.png");
+        _water = Assets.Load(device, "Tilesets/TilesetWater.png");
+        _nature = Assets.Load(device, "Tilesets/TilesetNature.png");
     }
 
     // Временная карта, собранная кодом. Позже заменим её картой из Tiled.
@@ -68,18 +102,11 @@ public class World
         // Котёл рядом с огородом
         _tiles[32, 20] = TileType.Cauldron;
 
-        // Пруд
-        const int pondX = 42, pondY = 28, rx = 5, ry = 3;
-        for (int x = pondX - rx; x <= pondX + rx; x++)
-        {
-            for (int y = pondY - ry; y <= pondY + ry; y++)
-            {
-                float dx = (x - pondX) / (float)rx;
-                float dy = (y - pondY) / (float)ry;
-                if (dx * dx + dy * dy <= 1f)
-                    _tiles[x, y] = TileType.Water;
-            }
-        }
+        // Пруд: прямоугольник 9x5, углы скруглит сама картинка берега
+        const int pondX = 42, pondY = 28;
+        for (int x = pondX - 4; x <= pondX + 4; x++)
+            for (int y = pondY - 2; y <= pondY + 2; y++)
+                _tiles[x, y] = TileType.Water;
 
         // Отдельные деревья на лугу, но не рядом со стартом
         for (int i = 0; i < 40; i++)
@@ -131,78 +158,135 @@ public class World
         return tile == TileType.Tree || tile == TileType.Water || tile == TileType.Cauldron;
     }
 
-    public void Draw(SpriteBatch sb, Texture2D pixel, Camera camera)
+    // ---------- Отрисовка ----------
+
+    // Земля, вода, тропы. Деревья рисуются отдельно (см. CollectObjects).
+    public void DrawGround(SpriteBatch sb, Texture2D pixel, Camera camera)
     {
-        // Рисуем только тайлы, которые видны камере
         var visible = VisibleTiles(camera);
         for (int x = visible.Left; x < visible.Right; x++)
             for (int y = visible.Top; y < visible.Bottom; y++)
                 DrawTile(sb, pixel, x, y);
     }
 
+    // Деревья высокие и перекрывают тайлы выше себя, поэтому их надо рисовать
+    // вместе с персонажами, отсортировав по высоте.
+    public void CollectObjects(Camera camera, List<DrawItem> items)
+    {
+        var v = VisibleTiles(camera);
+        int x0 = Math.Max(0, v.Left - 1);
+        int x1 = Math.Min(Width - 1, v.Right);
+        int y0 = Math.Max(0, v.Top);
+        int y1 = Math.Min(Height - 1, v.Bottom);
+
+        for (int x = x0; x <= x1; x++)
+        {
+            for (int y = y0; y <= y1; y++)
+            {
+                if (_tiles[x, y] != TileType.Tree) continue;
+
+                int tx = x, ty = y; // копии для замыкания
+                items.Add(new DrawItem((ty + 1) * TileSize, sb => DrawTree(sb, tx, ty)));
+            }
+        }
+    }
+
+    private void DrawTree(SpriteBatch sb, int x, int y)
+    {
+        int h = Hash(x, y);
+        Rectangle source;
+
+        if (y < ForestRows)
+            source = h % 10 < 7 ? TreeDead : TreePine;            // в лесу чаще голые деревья
+        else if (x == 0 || x == Width - 1 || y == Height - 1)
+            source = TreePine;                                    // по краю карты — ели
+        else
+            source = (h % 3) switch { 0 => TreeLime, 1 => TreePine, _ => TreeOak };
+
+        // Спрайт 32x32: ствол стоит на нижней клетке, крона уходит вверх
+        var position = new Vector2(x * TileSize - 8, y * TileSize + TileSize - 32);
+        sb.Draw(_nature, position, source, ForestTint(y));
+    }
+
     private void DrawTile(SpriteBatch sb, Texture2D pixel, int x, int y)
     {
-        int px = x * TileSize;
-        int py = y * TileSize;
-        var full = new Rectangle(px, py, TileSize, TileSize);
+        var pos = new Vector2(x * TileSize, y * TileSize);
+        var tint = ForestTint(y);
 
         switch (_tiles[x, y])
         {
-            case TileType.Grass:
-                DrawGrass(sb, pixel, x, y, px, py);
-                break;
-
             case TileType.Dirt:
-                sb.Draw(pixel, full, new Color(110, 78, 50));
-                var furrow = new Color(90, 62, 40);
-                sb.Draw(pixel, new Rectangle(px, py + 3, TileSize, 1), furrow);
-                sb.Draw(pixel, new Rectangle(px, py + 8, TileSize, 1), furrow);
-                sb.Draw(pixel, new Rectangle(px, py + 13, TileSize, 1), furrow);
+                sb.Draw(_floor, pos, PathSource, tint);
                 break;
 
             case TileType.Soil:
-                sb.Draw(pixel, full, new Color(110, 78, 50));
-                var speck = new Color(96, 68, 44);
-                sb.Draw(pixel, new Rectangle(px + 3, py + 4, 1, 1), speck);
-                sb.Draw(pixel, new Rectangle(px + 11, py + 9, 1, 1), speck);
-                sb.Draw(pixel, new Rectangle(px + 7, py + 13, 1, 1), speck);
-                break;
-
-            case TileType.Cauldron:
-                DrawGrass(sb, pixel, x, y, px, py);
-                sb.Draw(pixel, new Rectangle(px + 3, py + 13, 2, 3), new Color(40, 40, 45));    // ножки
-                sb.Draw(pixel, new Rectangle(px + 11, py + 13, 2, 3), new Color(40, 40, 45));
-                sb.Draw(pixel, new Rectangle(px + 2, py + 6, 12, 8), new Color(50, 50, 58));    // корпус
-                sb.Draw(pixel, new Rectangle(px + 1, py + 5, 14, 2), new Color(75, 75, 85));    // край
-                sb.Draw(pixel, new Rectangle(px + 3, py + 5, 10, 1), new Color(90, 170, 110));  // варево
-                sb.Draw(pixel, new Rectangle(px + 6, py + 3, 1, 1), new Color(150, 220, 160));  // пузырьки
-                sb.Draw(pixel, new Rectangle(px + 9, py + 2, 1, 1), new Color(150, 220, 160));
+                sb.Draw(_floor, pos, DirtSource, tint);
                 break;
 
             case TileType.Water:
-                sb.Draw(pixel, full, new Color(52, 96, 140));
-                if ((x + y * 3) % 4 == 0)
-                    sb.Draw(pixel, new Rectangle(px + 4, py + 6, 5, 1), new Color(90, 140, 180));
+                DrawWater(sb, x, y, pos);
                 break;
 
-            case TileType.Tree:
-                DrawGrass(sb, pixel, x, y, px, py);
-                bool deepForest = y < 7; // чем глубже в лес, тем темнее
-                var canopy = deepForest ? new Color(24, 40, 30) : new Color(36, 66, 40);
-                var light = deepForest ? new Color(34, 54, 40) : new Color(52, 88, 52);
-                sb.Draw(pixel, new Rectangle(px + 6, py + 10, 4, 6), new Color(80, 55, 35)); // ствол
-                sb.Draw(pixel, new Rectangle(px + 1, py + 1, 14, 11), canopy);               // крона
-                sb.Draw(pixel, new Rectangle(px + 3, py + 2, 5, 3), light);                  // блик
+            case TileType.Cauldron:
+                DrawGrass(sb, x, y, pos, tint);
+                DrawCauldron(sb, pixel, (int)pos.X, (int)pos.Y);
+                break;
+
+            default: // трава (и земля под деревьями)
+                DrawGrass(sb, x, y, pos, tint);
                 break;
         }
     }
 
-    private static void DrawGrass(SpriteBatch sb, Texture2D pixel, int x, int y, int px, int py)
+    private void DrawGrass(SpriteBatch sb, int x, int y, Vector2 pos, Color tint)
     {
-        var baseColor = (x * 7 + y * 13) % 5 == 0 ? new Color(66, 96, 52) : new Color(74, 105, 58);
-        sb.Draw(pixel, new Rectangle(px, py, TileSize, TileSize), baseColor);
+        int h = Hash(x, y);
+        var source = h % 10 < 6 ? GrassVariants[0] : GrassVariants[1 + (h / 10) % 4];
+        sb.Draw(_floor, pos, source, tint);
+    }
 
-        if ((x * 3 + y * 5) % 7 == 0) // травинки
-            sb.Draw(pixel, new Rectangle(px + 5, py + 9, 1, 2), new Color(98, 135, 72));
+    // Пруд: 3x3 заготовка с берегом, выбираем клетку по соседям
+    private void DrawWater(SpriteBatch sb, int x, int y, Vector2 pos)
+    {
+        bool up = !IsWater(x, y - 1);
+        bool down = !IsWater(x, y + 1);
+        bool left = !IsWater(x - 1, y);
+        bool right = !IsWater(x + 1, y);
+
+        int col = left ? 0 : right ? 2 : 1;
+        int row = up ? 0 : down ? 2 : 1;
+
+        sb.Draw(_water, pos, new Rectangle(col * 16, 96 + row * 16, 16, 16), Color.White);
+    }
+
+    private bool IsWater(int x, int y) => InBounds(x, y) && _tiles[x, y] == TileType.Water;
+
+    // Пока котёл нарисован кодом
+    private static void DrawCauldron(SpriteBatch sb, Texture2D pixel, int px, int py)
+    {
+        sb.Draw(pixel, new Rectangle(px + 3, py + 13, 2, 3), new Color(40, 40, 45));    // ножки
+        sb.Draw(pixel, new Rectangle(px + 11, py + 13, 2, 3), new Color(40, 40, 45));
+        sb.Draw(pixel, new Rectangle(px + 2, py + 6, 12, 8), new Color(50, 50, 58));    // корпус
+        sb.Draw(pixel, new Rectangle(px + 1, py + 5, 14, 2), new Color(75, 75, 85));    // край
+        sb.Draw(pixel, new Rectangle(px + 3, py + 5, 10, 1), new Color(90, 170, 110));  // варево
+        sb.Draw(pixel, new Rectangle(px + 6, py + 3, 1, 1), new Color(150, 220, 160));  // пузырьки
+        sb.Draw(pixel, new Rectangle(px + 9, py + 2, 1, 1), new Color(150, 220, 160));
+    }
+
+    // Чем глубже в лес (меньше y), тем темнее и синее
+    private static Color ForestTint(int y)
+    {
+        if (y >= ForestRows) return Color.White;
+        float t = y / (float)ForestRows; // 0 — самый тёмный край
+        return Color.Lerp(new Color(70, 80, 110), Color.White, t);
+    }
+
+    // Простое «случайное» число из координат, чтобы вид тайла не менялся от кадра к кадру
+    private static int Hash(int x, int y)
+    {
+        unchecked
+        {
+            return (int)(((uint)x * 73856093u) ^ ((uint)y * 19349663u)) & 0x7fffffff;
+        }
     }
 }

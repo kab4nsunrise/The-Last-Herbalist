@@ -38,6 +38,7 @@ public class Npc
     public string QuestDescription;
 
     // Внешний вид
+    public CharacterSprite Sprite; // если не задан, рисуем цветной прямоугольник
     public Color Dress = new(150, 70, 60);
     public Color Kerchief = new(210, 200, 170);
 
@@ -97,6 +98,8 @@ public class Npc
 
     public void Update(float dt, World world, Player player, IReadOnlyList<Npc> others)
     {
+        Sprite?.Update(dt, _walking && !Talking);
+
         if (Talking) return;
 
         _timer -= dt;
@@ -151,10 +154,17 @@ public class Npc
         int x = (int)MathF.Round(Position.X);
         int y = (int)MathF.Round(Position.Y);
 
-        sb.Draw(pixel, new Rectangle(x, y, Width, Height), Dress);       // платье
-        sb.Draw(pixel, new Rectangle(x, y, Width, 4), Kerchief);         // платок
-        if (Facing != Facing.Up)
-            sb.Draw(pixel, new Rectangle(x + 2, y + 2, 6, 4), new Color(233, 196, 160)); // лицо
+        if (Sprite != null)
+        {
+            Sprite.Draw(sb, Position, Facing);
+        }
+        else
+        {
+            sb.Draw(pixel, new Rectangle(x, y, Width, Height), Dress);       // платье
+            sb.Draw(pixel, new Rectangle(x, y, Width, 4), Kerchief);         // платок
+            if (Facing != Facing.Up)
+                sb.Draw(pixel, new Rectangle(x + 2, y + 2, 6, 4), new Color(233, 196, 160)); // лицо
+        }
 
         // Восклицательный знак над головой
         if (showMarker)

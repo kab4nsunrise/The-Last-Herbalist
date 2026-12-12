@@ -12,6 +12,7 @@ public class Player
 {
     public Vector2 Position;
     public float Speed = 60f; // пикселей в секунду
+    public CharacterSprite Sprite; // если не задан, рисуем цветной прямоугольник
 
     public const int Width = 10;
     public const int Height = 14;
@@ -66,7 +67,8 @@ public class Player
         else if (direction.X < 0) Facing = Facing.Left;
         else if (direction.X > 0) Facing = Facing.Right;
 
-        if (direction != Vector2.Zero)
+        bool moving = direction != Vector2.Zero;
+        if (moving)
             direction.Normalize();
 
         float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
@@ -79,6 +81,8 @@ public class Player
 
         Position.Y += move.Y;
         if (CollidesWith(world, npcs)) Position.Y -= move.Y;
+
+        Sprite?.Update(dt, moving);
     }
 
     private bool CollidesWith(World world, IReadOnlyList<Npc> npcs)
@@ -97,6 +101,12 @@ public class Player
 
     public void Draw(SpriteBatch spriteBatch, Texture2D pixel)
     {
+        if (Sprite != null)
+        {
+            Sprite.Draw(spriteBatch, Position, Facing);
+            return;
+        }
+
         int x = (int)MathF.Round(Position.X);
         int y = (int)MathF.Round(Position.Y);
 
